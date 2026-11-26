@@ -4,11 +4,19 @@
 // so animations can be reviewed frame by frame.
 //
 // Usage: node record.mjs <url> [--out dir] [--profile desktop|mobile] [--reduced-motion]
-//                              [--step 100] [--wait 40]
+//                              [--step 100] [--wait 40] [--headed]
 import { chromium, devices } from "playwright";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync, readdirSync, renameSync } from "node:fs";
+import { mkdirSync, writeFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+
+// ffmpeg only builds the contact sheets. Order: FFMPEG_PATH, the bundled ffmpeg-static, then the system one.
+function findFfmpeg() {
+  if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
+  try { const p = createRequire(import.meta.url)("ffmpeg-static"); if (p) return p; } catch {}
+  return "ffmpeg";
+}
 
 const args = process.argv.slice(2);
 const url = args.find((a) => !a.startsWith("--") && !/^\d+$/.test(a) && !args[args.indexOf(a) - 1]?.startsWith("--"));
@@ -26,10 +34,17 @@ const tag = `${profile}${reduced ? "-reduced" : ""}`;
 const vp = profile === "mobile" ? { width: 390, height: 844 } : { width: 1440, height: 900 };
 const framesDir = path.join(outDir, `frames-${tag}`);
 mkdirSync(framesDir, { recursive: true });
+// Clear what a previous run left here, so this run's files cannot be mixed with old ones.
+for (const f of readdirSync(outDir)) if (f.endsWith(".webm") || (f.startsWith(`sheet-${tag}-`) && f.endsWith(".png"))) rmSync(path.join(outDir, f), { force: true });
+for (const f of readdirSync(framesDir)) rmSync(path.join(framesDir, f), { force: true });
 
+// Headless Chromium has no GPU: WebGL and heavy effects are drawn by the CPU (SwiftShader), which
+// inflates long tasks on such pages. --headed opens a real window and uses the machine's GPU.
+const headed = flag("headed");
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
-  args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  headless: !headed,
+  args: headed ? [] : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
 });
 const contextOptions = {
   viewport: vp, deviceScaleFactor: 1, reducedMotion: reduced ? "reduce" : "no-preference",
@@ -38,6 +53,7 @@ const contextOptions = {
 
 // Pass 1: measured and filmed. Scroll with the wheel (desktop) or by script (mobile), like a person.
 const ctx = await browser.newContext({ ...contextOptions, recordVideo: { dir: outDir, size: vp } });
+const filmStart = Date.now();
 const page = await ctx.newPage();
 const consoleErrors = [];
 page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
@@ -62,6 +78,7 @@ for (let y = 0; y < total + vp.height; y += step) {
 await page.waitForTimeout(1200);
 const mr = await page.evaluate(() => { window.__mr.recording = false; return window.__mr; });
 await ctx.close();
+const dur = (Date.now() - filmStart) / 1000;
 
 // Pass 2: one still per screen, after motion settles (does every screen look finished?).
 const ctx2 = await browser.newContext(contextOptions);
@@ -76,19 +93,26 @@ for (let sy = 0; sy < h; sy += vp.height) {
 }
 await ctx2.close(); await browser.close();
 
-// Video and contact sheets (12 frames per sheet, about 6 sheets per run).
+// Video and contact sheets (12 frames per sheet, about 6 sheets per run). Optional: the
+// measurements above do not need them, so a missing ffmpeg only skips the sheets.
 const raw = readdirSync(outDir).find((f) => f.endsWith(".webm") && !f.startsWith("video-"));
-const video = path.join(outDir, `video-${tag}.webm`); renameSync(path.join(outDir, raw), video);
-const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video]).toString()) || 10;
-const fps = Math.max(1, Math.min(6, +(72 / dur).toFixed(2)));
-execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", video, "-vf", `fps=${fps},scale=${profile === "mobile" ? 260 : 480}:-1,tile=4x3`, path.join(outDir, `sheet-${tag}-%02d.png`)]);
+const video = path.join(outDir, `video-${tag}.webm`);
+if (raw) renameSync(path.join(outDir, raw), video);
+let sheets = 0;
+try {
+  const fps = Math.max(1, Math.min(6, +(72 / dur).toFixed(2)));
+  execFileSync(findFfmpeg(), ["-loglevel", "error", "-y", "-i", video, "-vf", `fps=${fps},scale=${profile === "mobile" ? 260 : 480}:-1,tile=4x3`, path.join(outDir, `sheet-${tag}-%02d.png`)], { stdio: ["ignore", "ignore", "pipe"] });
+  sheets = readdirSync(outDir).filter((f) => f.startsWith(`sheet-${tag}-`)).length;
+} catch (e) {
+  console.error(`  contact sheets skipped: ffmpeg not available (${e.code ?? e.message.split("\n")[0]}). Set FFMPEG_PATH or install ffmpeg.`);
+}
 
 // Report. Long tasks are split by phase: before scrolling (load, hydration) and while scrolling.
 const f = mr.frames.filter((x) => x > 0 && x < 1000).sort((a, b) => a - b);
 const q = (p) => (f.length ? +f[Math.min(f.length - 1, Math.floor(f.length * p))].toFixed(1) : null);
 const duringScroll = mr.longTasks.filter((x) => x.t >= scrollStart);
 const report = {
-  url, profile, reducedMotion: reduced, viewport: vp, loadMs, videoSeconds: +dur.toFixed(1),
+  url, profile, reducedMotion: reduced, gpu: headed, viewport: vp, loadMs, videoSeconds: +dur.toFixed(1), contactSheets: sheets,
   frames: { count: f.length, medianMs: q(0.5), p95Ms: q(0.95), maxMs: f.length ? +f[f.length - 1].toFixed(1) : null },
   longTasks: {
     beforeScroll: mr.longTasks.filter((x) => x.t < scrollStart).length,
@@ -106,4 +130,4 @@ report.problems = problems;
 writeFileSync(path.join(outDir, `report-${tag}.json`), JSON.stringify(report, null, 2));
 console.log(`${report.verdict}  ${tag}  long tasks while scrolling: ${report.longTasks.duringScroll}  CLS: ${report.cls}  console errors: ${consoleErrors.length}`);
 for (const p of problems) console.log(`  - ${p}`);
-console.log(`  sheets, stills and video in ${outDir}/`);
+console.log(`  ${sheets} contact sheet(s), stills and video in ${outDir}/`);

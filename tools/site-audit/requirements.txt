@@ -1,0 +1,6 @@
+inspect-ai==0.3.291
+anthropic
+pillow
+pandas
+scipy
+pytest

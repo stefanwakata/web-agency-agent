@@ -2,10 +2,6 @@
 
 Screenshots cannot show motion. This tool scrolls a web page like a person, films it, measures how smooth it was, and turns the video into contact sheets so every animation can be reviewed frame by frame.
 
-![The motion recorder scrolling a broken demo page and flagging it](../../docs/assets/motion-recorder-demo.gif)
-
-Live overlay added for this recording; the full report comes from `record.mjs`.
-
 It is the open-source part of the agent's `motion-review` skill. The review rules and the measured reference values the agent judges against stay private.
 
 ## What it produces
@@ -56,7 +52,7 @@ node record.mjs https://example.com --out out/site --profile mobile
 node record.mjs https://example.com --out out/site --reduced-motion   # checks the prefers-reduced-motion path
 ```
 
-Options: `--out <dir>`, `--profile desktop|mobile` (1440x900 or 390x844), `--reduced-motion`, `--step <px>` and `--wait <ms>` for the scroll rhythm. Set `CHROMIUM_PATH` to use an existing Chromium.
+Options: `--headed` (visible window with the real GPU, for WebGL-heavy pages), `--out <dir>`, `--profile desktop|mobile` (1440x900 or 390x844), `--reduced-motion`, `--step <px>` and `--wait <ms>` for the scroll rhythm. Set `CHROMIUM_PATH` to use an existing Chromium.
 
 ## Reading the numbers
 
@@ -67,7 +63,7 @@ Headless Chrome is not a real phone. Use the numbers to find problems and to com
 - **Frame times** are noisy in headless runs, and WebGL scenes render in software here. Compare runs of the same setup only, and check WebGL on a real device.
 - **Full-page stills:** Playwright's `fullPage: true` can drop animated and sticky layers in Chromium. The stills here are taken one screen at a time for that reason.
 
-Requires Node 20+, Playwright and `ffmpeg` / `ffprobe` on the PATH.
+Requires Node 20+. `npm install` also fetches a bundled ffmpeg (`ffmpeg-static`) for the contact sheets; set `FFMPEG_PATH` to use another one. Without ffmpeg the measurements and the report still work, only the sheets are skipped.
 
 ## License
 

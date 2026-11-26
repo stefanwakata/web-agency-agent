@@ -1,0 +1,22 @@
+{
+  "name": "site-audit",
+  "version": "1.0.0",
+  "description": "Audit a website's quality from a URL: performance, accessibility, SEO, motion smoothness and a calibrated design score.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "collect": "node collect.mjs",
+    "test": "node test/collect.test.mjs",
+    "postinstall": "npm --prefix ../motion-recorder install --no-audit --no-fund"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@unlighthouse/cli": "0.19.1",
+    "lighthouse": "13.6.0",
+    "playwright": "1.63.0"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}

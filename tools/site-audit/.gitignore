@@ -1,0 +1,9 @@
+node_modules/
+audits/
+bench/
+logs/
+report/
+__pycache__/
+.pytest_cache/
+.env
+.venv/
