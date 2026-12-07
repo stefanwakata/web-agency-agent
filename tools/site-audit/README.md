@@ -69,7 +69,7 @@ python report.py audits/client-after --compare audits/client-before
 
 ## Is the design score reliable?
 
-An LLM judge is only useful if it is consistent, agrees with people who know design, and is not swayed by irrelevant cues. `judge/` measures exactly that on a benchmark of 21 public sites: current sites of known brands, the same brands' archived versions from the Wayback Machine, and deliberately plain sites.
+An LLM judge is only useful if it is consistent, agrees with people who know design, and is not swayed by irrelevant cues. `judge/` measures exactly that on a benchmark of 32 public sites: award-level studio sites, current sites of known brands, the same brands' archived versions from the Wayback Machine, institutional sites and deliberately plain ones. 25 of them carry a human rating (1 to 5) in `judge/labels.csv`.
 
 ```bash
 node collect.mjs --sites judge/sites.csv --only screenshots --out bench
