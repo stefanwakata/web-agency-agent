@@ -12,8 +12,13 @@ permissions:
 
 jobs:
   verdicts:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: verdicts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: tools/motion-recorder
@@ -24,7 +29,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: tools/motion-recorder/package-lock.json
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # No system ffmpeg on purpose: the bundled ffmpeg-static must work on every OS.
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm test
@@ -32,6 +37,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: motion-recorder-output
+          name: motion-recorder-output-${{ matrix.os }}
           path: tools/motion-recorder/out/
           retention-days: 7
