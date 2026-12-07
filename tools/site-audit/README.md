@@ -34,6 +34,8 @@ python report.py audits/example                              # -> audits/example
 
 On Windows and macOS the audit opens a visible browser that uses the graphics card; on Linux and in CI it runs headless (`--gpu` and `--headless` override the default). Headless browsers draw WebGL and heavy effects on the CPU: on stripe.com that turned 1.0 s of desktop blocking time into 22 s. The report warns when a headless run looks affected.
 
+On Ubuntu 23.10 and later, the page scan (`--pages`) can stop with "No usable sandbox": the system blocks the sandbox Chrome uses to isolate the sites it opens. Allow it with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` rather than running Chrome without a sandbox.
+
 Real-user data needs a free Google API key with the Chrome UX Report API enabled, in `.env`:
 
 ```bash

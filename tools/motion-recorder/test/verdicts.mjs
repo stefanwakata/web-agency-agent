@@ -14,9 +14,11 @@ const run = (url, out) => {
 };
 
 let failed = false;
+// In GitHub Actions, failures are also written as annotations, readable on the run page without logs.
+const annotate = (title, msg) => { if (process.env.GITHUB_ACTIONS) console.log(`::error title=${title} (${process.platform})::${String(msg).replace(/%/g, "%25").replace(/\r?\n/g, "%0A")}`); };
 const expect = (name, ok, detail) => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}  ${detail}`);
-  if (!ok) failed = true;
+  if (!ok) { failed = true; annotate(name, detail); }
 };
 
 try {
@@ -27,6 +29,10 @@ try {
   expect("broken page is flagged", jank.verdict === "INVESTIGATE", `verdict ${jank.verdict}`);
   expect("late banner shift is measured", jank.cls >= 0.05, `CLS ${jank.cls}`);
   expect("scroll-handler work is measured", jank.longTasks.duringScroll >= 1, `${jank.longTasks.duringScroll} long task(s) while scrolling`);
+} catch (e) {
+  failed = true;
+  console.log(`CRASH ${e.stack}`);
+  annotate("test crashed", e.stack);
 } finally {
   server.kill();
 }

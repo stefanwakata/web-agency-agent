@@ -12,7 +12,9 @@ const server = spawn(process.execPath, [serve], { stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 800));
 const out = mkdtempSync(path.join(tmpdir(), "site-audit-"));
 let failed = 0;
-const check = (name, fn) => { try { fn(); console.log(`PASS  ${name}`); } catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message}`); } };
+// In GitHub Actions, failures are also written as annotations, readable on the run page without logs.
+const annotate = (title, msg) => { if (process.env.GITHUB_ACTIONS) console.log(`::error title=${title} (${process.platform})::${String(msg).replace(/%/g, "%25").replace(/\r?\n/g, "%0A")}`); };
+const check = (name, fn) => { try { fn(); console.log(`PASS  ${name}`); } catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message}`); annotate(name, e.message); } };
 
 try {
   check("slug is stable and safe", () => assert.equal(slug("https://www.Example.com/a/b?x=1"), "example-com-a-b"));
@@ -78,6 +80,10 @@ try {
     assert.deepEqual(pages.errors, []);
     assert.ok(pages.pages.count >= 1 && pages.pages.routes[0].performance >= 0);
   });
+} catch (e) {
+  failed++;
+  console.log(`CRASH ${e.stack}`);
+  annotate("test crashed", e.stack);
 } finally {
   server.kill();
 }
