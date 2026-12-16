@@ -96,6 +96,17 @@ Checksum PASS
 Overall  READY
 ```
 
+### Security as a gate: `security-guardian`
+
+**Problem:** agency sites are small, so they get the security of a small project: missing headers, forms without limits, secrets in the repository, dependencies nobody checks.
+
+**Approach:** one threat model per project, the OWASP Top 10:2025 and ASVS 5.0 as the checklist, the OWASP Top 10 for agentic applications for the agent itself, Québec's Loi 25 for personal data, and a delivery gate that blocks while any critical item is open. An independent security auditor sub-agent tests and reports; it never edits.
+
+**Proof:** three open-source pieces, each tested against attacks:
+- [`tools/security-check`](tools/security-check): a passive audit of any site (headers, CSP, cookies, CORS, TLS, exposed `.env` and `.git`, SPF and DMARC, dangling DNS), tested against a deliberately vulnerable server and a hardened one;
+- [`tools/secure-kit`](tools/secure-kit): SSRF-safe fetch, webhook verification, rate limiting, upload validation, CSP nonces, Postgres row-level security with an audit log, and ten Semgrep rules, each proven on vulnerable and safe code;
+- a [`security` workflow](.github/workflows/security.yml) on this repository: gitleaks over the full history, Semgrep, zizmor on the CI itself, `npm audit` and registry signatures, with every action pinned to a commit. Its first run on this repository found ten issues in our own workflows (unpinned actions, persisted credentials), all fixed.
+
 ### Learning from each project: `project-retro`
 
 **Problem:** an agent that does not keep its lessons repeats its mistakes.
@@ -123,4 +134,4 @@ Next.js 16, React 19, TypeScript, Postgres (Neon) with Drizzle, Better Auth, Ast
 
 [LinkedIn](https://www.linkedin.com/in/stefan-wakata-1610b6243/), [GitHub](https://github.com/stefanwakata)
 
-The `tools/motion-recorder` folder is MIT licensed. Everything else in this repository is all rights reserved.
+The folders in `tools/` are MIT licensed. Everything else in this repository is all rights reserved.

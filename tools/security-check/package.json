@@ -1,0 +1,11 @@
+{
+  "name": "security-check",
+  "version": "1.0.0",
+  "description": "Passive security audit of a website: headers, CSP, cookies, CORS, TLS, exposed files, DNS and email authentication, plus repository scans.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "bin": { "security-check": "check.mjs" },
+  "scripts": { "check": "node check.mjs", "test": "node --test test/check.test.mjs" },
+  "engines": { "node": ">=20.12" }
+}

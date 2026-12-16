@@ -1,0 +1,17 @@
+{
+  "name": "secure-kit",
+  "version": "1.0.0",
+  "description": "Tested security building blocks for client sites: SSRF-safe fetch, webhook verification, rate limiting, upload validation, security headers, CSRF and redirect guards, Postgres row-level security, and Semgrep rules.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/kit.test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.2"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}

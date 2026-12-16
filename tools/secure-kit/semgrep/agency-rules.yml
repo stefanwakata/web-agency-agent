@@ -1,0 +1,122 @@
+# Semgrep rules for the mistakes we see in Next.js / Node client sites.
+# Run: semgrep scan --config tools/secure-kit/semgrep/agency-rules.yml <dir>
+# Each rule has a vulnerable and a safe example in fixtures/, checked by `npm run test:semgrep`.
+rules:
+  - id: agency-raw-html-from-variable
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: HTML from a variable is injected without sanitising (XSS, OWASP A05). Sanitise with DOMPurify or render as text.
+    metadata: { owasp: "A05:2025", cwe: "CWE-79" }
+    patterns:
+      - pattern-either:
+          - pattern: '<$EL dangerouslySetInnerHTML={{__html: $X}} />'
+          - pattern: '$EL.innerHTML = $X'
+          - pattern: '$EL.outerHTML = $X'
+          - pattern: 'document.write($X)'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: DOMPurify.sanitize(...)}} />'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: "..."}} />'
+      - pattern-not: '$EL.innerHTML = "..."'
+      - pattern-not: '$EL.innerHTML = DOMPurify.sanitize(...)'
+
+  - id: agency-sql-string-building
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL built from strings (injection, OWASP A05). Use parameters ($1) or the tagged sql`` template of your driver.
+    metadata: { owasp: "A05:2025", cwe: "CWE-89" }
+    pattern-either:
+      - pattern: '$DB.query(`...${$X}...`, ...)'
+      - pattern: '$DB.query("..." + $X, ...)'
+      - pattern: '$DB.query(`...${$X}...`)'
+      - pattern: '$DB.query("..." + $X)'
+      - pattern: '$DB.unsafe(...)'
+      - pattern: '$DB.$queryRawUnsafe(...)'
+      - pattern: '$DB.$executeRawUnsafe(...)'
+
+  - id: agency-shell-with-input
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A shell runs a command built from a variable (command injection). Use execFile/spawn with an argument array and no shell.
+    metadata: { owasp: "A05:2025", cwe: "CWE-78" }
+    pattern-either:
+      - pattern: 'require("child_process").exec(`...${$X}...`, ...)'
+      - pattern: 'exec(`...${$X}...`, ...)'
+      - pattern: 'execSync(`...${$X}...`, ...)'
+      - pattern: 'exec("..." + $X, ...)'
+      - pattern: 'execSync("..." + $X, ...)'
+      - pattern: 'spawn($CMD, $ARGS, {..., shell: true, ...})'
+
+  - id: agency-fetch-user-url
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The server fetches a URL that comes from the request (SSRF, OWASP A01). Use safeFetch from secure-kit, or an allow-list.
+    metadata: { owasp: "A01:2025", cwe: "CWE-918" }
+    pattern-either:
+      - pattern: 'fetch($REQ.query.$P, ...)'
+      - pattern: 'fetch($REQ.body.$P, ...)'
+      - pattern: 'fetch($REQ.nextUrl.searchParams.get(...), ...)'
+      - pattern: 'fetch(searchParams.get(...), ...)'
+      - pattern: 'axios.get($REQ.query.$P, ...)'
+
+  - id: agency-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Redirect target comes from the request (open redirect). Pass it through safeRedirect().
+    metadata: { owasp: "A01:2025", cwe: "CWE-601" }
+    pattern-either:
+      - pattern: '$RES.redirect($REQ.query.$P)'
+      - pattern: 'redirect($REQ.query.$P)'
+      - pattern: 'redirect(searchParams.get(...))'
+      - pattern: 'NextResponse.redirect(new URL($REQ.nextUrl.searchParams.get(...), ...))'
+
+  - id: agency-jwt-decode-without-verify
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: The token is decoded but its signature is never checked (anyone can forge it). Use jwt.verify / jose jwtVerify.
+    metadata: { owasp: "A07:2025", cwe: "CWE-347" }
+    pattern-either:
+      - pattern: 'jwt.decode(...)'
+      - pattern: 'jose.decodeJwt(...)'
+
+  - id: agency-secret-in-client
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A server secret is exposed to the browser through a NEXT_PUBLIC_ variable. Only public identifiers may use that prefix.
+    metadata: { owasp: "A04:2025", cwe: "CWE-200" }
+    pattern-regex: 'process\.env\.NEXT_PUBLIC_[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|TOKEN|API_KEY)[A-Z0-9_]*'
+
+  - id: agency-weak-random-for-tokens
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Math.random() is predictable. Use crypto.randomUUID() or crypto.getRandomValues() for tokens, ids and codes.
+    metadata: { owasp: "A04:2025", cwe: "CWE-338" }
+    patterns:
+      - pattern: 'Math.random()'
+      - pattern-inside: |
+          $F = ...;
+      - metavariable-regex:
+          metavariable: $F
+          regex: '(?i).*(token|secret|code|otp|nonce|session|reset|key|password).*'
+
+  - id: agency-cookie-without-flags
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Cookie set without httpOnly, secure and sameSite. Session cookies need all three.
+    metadata: { owasp: "A07:2025", cwe: "CWE-614" }
+    patterns:
+      - pattern-either:
+          - pattern: '$C.set($NAME, $VAL, {...})'
+          - pattern: '$RES.cookie($NAME, $VAL, {...})'
+      - pattern-not: '$C.set($NAME, $VAL, {..., httpOnly: true, ..., secure: true, ...})'
+      - pattern-not: '$C.set($NAME, $VAL, {..., secure: true, ..., httpOnly: true, ...})'
+      - pattern-not: '$RES.cookie($NAME, $VAL, {..., httpOnly: true, ..., secure: true, ...})'
+      - pattern-not: '$RES.cookie($NAME, $VAL, {..., secure: true, ..., httpOnly: true, ...})'
+
+  - id: agency-cors-reflect-origin
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: CORS echoes the request Origin. Allow-list exact origins instead.
+    metadata: { owasp: "A02:2025", cwe: "CWE-942" }
+    pattern-either:
+      - pattern: '$RES.setHeader("Access-Control-Allow-Origin", $REQ.headers.origin)'
+      - pattern: '$H.set("Access-Control-Allow-Origin", $REQ.headers.get("origin"))'
+      - pattern: "cors({origin: true, ...})"

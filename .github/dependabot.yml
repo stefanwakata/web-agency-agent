@@ -1,0 +1,14 @@
+# Keeps pinned actions and npm dependencies current, waiting 7 days before adopting a new release
+# (most malicious package versions are caught and pulled within that window).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+  - package-ecosystem: npm
+    directories: ["/tools/motion-recorder", "/tools/site-audit", "/tools/secure-kit"]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      all: { patterns: ["*"] }
