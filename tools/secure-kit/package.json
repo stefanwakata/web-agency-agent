@@ -9,7 +9,7 @@
     "test": "node --test test/kit.test.mjs"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.6.2"
+    "@electric-sql/pglite": "0.6.3"
   },
   "engines": {
     "node": ">=20.12"
