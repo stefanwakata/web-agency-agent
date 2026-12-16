@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Collect everything measurable about a website, without any AI:
 //   Lighthouse (mobile and desktop), axe-core WCAG 2.2 AA, motion-recorder,
-//   and the two screenshots the design judge will look at.
+//   and the screenshots the design judge looks at (desktop, mobile, and a sheet of motion frames).
 //
 //   node collect.mjs https://example.com
 //   node collect.mjs https://example.com --id client-before --out audits
@@ -12,7 +12,7 @@
 //   node collect.mjs --sites sites.csv --only screenshots      (batch, judge benchmark)
 //
 // Real-user data (Chrome UX Report) is added when CRUX_API_KEY is set, in the environment or in .env.
-// Output: audits/<id>/audit.json, desktop.jpg, mobile.jpg, motion/, pages/
+// Output: audits/<id>/audit.json, desktop.jpg, mobile.jpg, frames.jpg, motion/, pages/
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -230,14 +230,81 @@ export function summarizeAxe(results) {
   };
 }
 
+// Immersive sites show a loader for several seconds after "load": a fixed wait photographed the
+// loader instead of the site. Wait until two screenshots 1.5 s apart barely differ (at least 4 s).
+// A loader is often still too (a counter stuck at 0 on a black screen), so a nearly empty screen
+// (it compresses to almost nothing) keeps waiting until the cap.
+const EMPTY_BYTES_PER_PIXEL = 0.009; // about 12 KB for 1440 x 900 at quality 40: a loader on a plain screen is 6 to 9 KB, a sparse real page 14 KB and up
+
+// Two caps: a screen that still looks empty (a slow loader) gets up to 2 minutes; a screen with
+// content that keeps moving (a live 3D scene never stops) is taken after 15 s.
+async function waitVisuallyStable(page, { min = 4000, maxMoving = 15_000, maxEmpty = 120_000 } = {}) {
+  const t0 = Date.now();
+  const { width, height } = page.viewportSize() ?? { width: 1440, height: 900 };
+  const dpr = await page.evaluate(() => devicePixelRatio).catch(() => 1); // screenshots are in device pixels
+  const emptyBytes = EMPTY_BYTES_PER_PIXEL * width * height * dpr * dpr;
+  let prev = await page.screenshot({ type: "jpeg", quality: 40 }).catch(() => null);
+  while (Date.now() - t0 < maxEmpty) {
+    await page.waitForTimeout(1500);
+    const cur = await page.screenshot({ type: "jpeg", quality: 40 }).catch(() => null);
+    const hasContent = cur && cur.length > emptyBytes;
+    const close = prev && cur && Math.abs(cur.length - prev.length) / prev.length < 0.01;
+    const elapsed = Date.now() - t0;
+    if (hasContent && ((close && elapsed >= min) || elapsed >= maxMoving)) return;
+    prev = cur;
+  }
+}
+
 async function settle(page, url) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45_000 });
   await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
-  await page.waitForTimeout(2500);
+  await waitVisuallyStable(page);
 }
 
-async function runBrowserSteps(url, dir, steps) {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+// What a visitor sees in motion, as one image the design judge can read: the loading sequence,
+// the first screen, a cursor pass, then each scroll step caught mid-movement and once settled.
+// Still screenshots alone made animated and 3D sites look empty (one dark hero, nothing else).
+const LOAD_FRAMES_MS = [500, 1500, 3000];
+
+async function captureFrames(browser, url, dir) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US" });
+  const page = await ctx.newPage();
+  const frames = [];
+  const grab = async (label) => frames.push({ label, jpg: (await page.screenshot({ type: "jpeg", quality: 70 })).toString("base64") });
+  const t0 = Date.now();
+  await page.goto(url, { waitUntil: "commit", timeout: 45_000 });
+  for (const at of LOAD_FRAMES_MS) {
+    await page.waitForTimeout(Math.max(0, at - (Date.now() - t0)));
+    await grab(`load ${at / 1000} s`);
+  }
+  await page.waitForLoadState("load", { timeout: 20_000 }).catch(() => {});
+  await waitVisuallyStable(page);
+  await grab("first screen");
+  await page.mouse.move(200, 450);
+  await page.mouse.move(1100, 380, { steps: 30 });
+  await page.waitForTimeout(400);
+  await grab("cursor pass");
+  for (let i = 1; i <= 4; i++) {
+    await page.mouse.wheel(0, 900);
+    if (i < 4) { await page.waitForTimeout(250); await grab(`scroll ${i}, moving`); }
+    await page.waitForTimeout(1400);
+    await grab(`scroll ${i}, settled`);
+  }
+  await ctx.close();
+  // Lay the frames out as one labelled sheet, rendered by the same browser (no image library needed).
+  const sheet = await browser.newPage({ viewport: { width: 1920, height: 400 } });
+  await sheet.setContent(`<style>body{margin:0;background:#111;font:600 18px system-ui,sans-serif;color:#fff}
+    .g{display:grid;grid-template-columns:repeat(4,480px)}figure{margin:0;position:relative}img{display:block;width:480px;height:300px}
+    figcaption{position:absolute;left:0;top:0;background:#000c;padding:4px 8px}</style><div class="g">${
+    frames.map((f, i) => `<figure><img src="data:image/jpeg;base64,${f.jpg}"><figcaption>${i + 1}. ${f.label}</figcaption></figure>`).join("")}</div>`);
+  await sheet.screenshot({ path: path.join(dir, "frames.jpg"), type: "jpeg", quality: 75, fullPage: true });
+  await sheet.close();
+  return frames.map((f) => f.label);
+}
+
+async function runBrowserSteps(url, dir, steps, gpu) {
+  // A visible browser uses the real graphics card: WebGL and heavy effects render as visitors see them.
+  const browser = await chromium.launch({ headless: !gpu, executablePath: process.env.CHROMIUM_PATH || undefined });
   const out = {};
   try {
     if (steps.includes("axe")) {
@@ -247,19 +314,36 @@ async function runBrowserSteps(url, dir, steps) {
       await page.context().close();
     }
     if (steps.includes("screenshots")) {
+      // Real screen sizes, then the top of the page (3 desktop screens, 2 mobile): a tall viewport
+      // stretched full-height sections into one empty screen. Taller images get too small to read.
       const shots = [
-        ["desktop", { viewport: { width: 1440, height: 2400 }, deviceScaleFactor: 0.7 }],
-        ["mobile", { viewport: { width: 390, height: 1600 }, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true }],
+        ["desktop", { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 0.7 }, 2700],
+        ["mobile", { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5, isMobile: true, hasTouch: true }, 1600],
       ];
       out.screenshots = {};
-      for (const [name, opts] of shots) {
-        const ctx = await browser.newContext({ ...opts, reducedMotion: "reduce", locale: "en-US" });
+      const still = async (opts, maxHeight, reducedMotion) => {
+        const ctx = await browser.newContext({ ...opts, reducedMotion, locale: "en-US" });
         const page = await ctx.newPage();
         await settle(page, url);
-        await page.screenshot({ path: path.join(dir, `${name}.jpg`), type: "jpeg", quality: 72 });
-        out.screenshots[name] = `${name}.jpg`;
+        const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => opts.viewport.height);
+        const jpg = await page.screenshot({ type: "jpeg", quality: 72, fullPage: true,
+                                            clip: { x: 0, y: 0, width: opts.viewport.width, height: Math.min(Math.max(h, opts.viewport.height), maxHeight) } });
         await ctx.close();
+        return jpg;
+      };
+      for (const [name, opts, maxHeight] of shots) {
+        // Reduced motion makes scroll-revealed content visible in a still; the frame sheet shows the motion.
+        // Some immersive sites draw nothing at all under reduced motion: then take the still without it.
+        let jpg = await still(opts, maxHeight, "reduce");
+        if (jpg.length < 10_000) { // a 1008 px wide still of real content is far larger
+          const full = await still(opts, maxHeight, "no-preference");
+          if (full.length > jpg.length) { jpg = full; (out.notes ??= []).push(`${name}: site shows nothing with reduced motion`); }
+        }
+        writeFileSync(path.join(dir, `${name}.jpg`), jpg);
+        out.screenshots[name] = `${name}.jpg`;
       }
+      out.screenshots.frames = "frames.jpg";
+      out.frames = await captureFrames(browser, url, dir);
     }
   } finally {
     await browser.close();
@@ -301,7 +385,7 @@ export async function collect(url, { id = slug(url), out = "audits", only = DEFA
   await step("lighthouse", async () => ({ lighthouse: await runLighthouse(url, gpu) }));
   const browserSteps = only.filter((s) => s === "axe" || s === "screenshots");
   if (browserSteps.length) {
-    try { Object.assign(audit, await runBrowserSteps(url, dir, browserSteps)); }
+    try { Object.assign(audit, await runBrowserSteps(url, dir, browserSteps, gpu)); }
     catch (e) { audit.errors.push(`browser: ${e.message.split("\n")[0]}`); }
   }
   await step("motion", async () => ({ motion: runMotion(url, dir, gpu) }));

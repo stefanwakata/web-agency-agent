@@ -14,10 +14,6 @@ import json
 import statistics
 from pathlib import Path
 
-CRITERIA = ["identity", "typography", "layout", "colour", "imagery",
-            "clarity", "polish", "mobile", "accessibility", "copy"]
-
-
 # ---------- data ----------
 
 def load_audit(folder):
@@ -51,7 +47,8 @@ def design_from_logs(logdir, site_id):
         return None
     model, items = max(runs.items(), key=lambda kv: len(kv[1]))
     totals = [m["total"] for m in items]
-    criteria = {c: statistics.mean(m["scores"][c] for m in items) for c in CRITERIA}
+    names = [c for c in items[0]["scores"] if all(c in m["scores"] for m in items)]  # the rubric version the logs used
+    criteria = {c: statistics.mean(m["scores"][c] for m in items) for c in names}
     evidence = []
     for m in items:
         for e in m.get("evidence", []):

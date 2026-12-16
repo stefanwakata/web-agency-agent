@@ -22,8 +22,8 @@ AUDIT = {
                "slowestFrameMs": 150, "problems": ["3 long task(s) while scrolling, worst 140 ms"], "consoleErrors": 0},
 }
 DESIGN = {"model": "anthropic/judge", "runs": 3, "mean": 61.3, "sd": 2.1,
-          "criteria": {c: 7.0 for c in ["identity", "typography", "layout", "colour", "imagery",
-                                        "clarity", "polish", "mobile", "accessibility", "copy"]},
+          "criteria": {c: 7.0 for c in ["identity", "signature", "typography", "layout", "colour",
+                                        "imagery", "motion", "mobile", "polish", "message"]},
           "evidence": ["Hero text sits on a busy photo"]}
 DESIGN["criteria"]["typography"] = 4.0
 

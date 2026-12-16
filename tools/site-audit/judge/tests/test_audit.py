@@ -28,12 +28,48 @@ def test_icc_perfect_agreement_is_one():
 def test_parse_verdict_recomputes_total_and_rejects_bad_replies():
     good = {"scores": {c: 7 for c in CRITERIA}, "total": 99, "evidence": ["x"]}
     v = parse_verdict("Sure!\n" + json.dumps(good))
-    assert v["total"] == 70 and v["reported_total"] == 99
+    assert v["total"] == 70  # weighted from the parts, the model's own total is ignored
     assert parse_verdict("no json here") is None
     bad = {"scores": {c: 11 for c in CRITERIA}, "total": 110}
     assert parse_verdict(json.dumps(bad)) is None
     missing = {"scores": {"identity": 5}, "total": 5}
     assert parse_verdict(json.dumps(missing)) is None
+
+
+def test_weights_sum_to_100_and_motion_counts_most():
+    assert sum(CRITERIA.values()) == 100
+    assert max(CRITERIA, key=CRITERIA.get) == "motion"
+    only_motion = {"scores": {c: (10 if c == "motion" else 0) for c in CRITERIA}}
+    assert parse_verdict(json.dumps(only_motion))["total"] == 15
+
+
+def _audit_folder(root, site_id, frames=True):
+    d = root / site_id
+    d.mkdir()
+    (d / "audit.json").write_text(json.dumps({"id": site_id, "brand": "b", "era": "now"}))
+    for name in ["desktop", "mobile"] + (["frames"] if frames else []):
+        (d / f"{name}.jpg").write_bytes(b"jpg")
+    return d
+
+
+def test_samples_send_the_frame_sheet_and_flag_its_absence(tmp_path):
+    from design_judge import NO_FRAMES, load_samples
+    _audit_folder(tmp_path, "with", frames=True)
+    _audit_folder(tmp_path, "without", frames=False)
+    by_id = {s.id: s for s in load_samples(tmp_path, "neutral")}
+    images = lambda s: [c for c in s.input[0].content if c.type == "image"]
+    assert len(images(by_id["with"])) == 3 and by_id["with"].metadata["frames"]
+    assert len(images(by_id["without"])) == 2
+    assert any(getattr(c, "text", "") == NO_FRAMES for c in by_id["without"].input[0].content)
+
+
+def test_only_accepts_the_list_inspect_passes_from_the_command_line(tmp_path):
+    from design_judge import design_score
+    for site_id in ("a", "b", "c"):
+        _audit_folder(tmp_path, site_id)
+    as_list = design_score(audits=str(tmp_path), only=["a", "c"])
+    as_text = design_score(audits=str(tmp_path), only="a, c")
+    assert sorted(s.id for s in as_list.dataset) == sorted(s.id for s in as_text.dataset) == ["a", "c"]
 
 
 def test_concordance_counts_only_untied_pairs():

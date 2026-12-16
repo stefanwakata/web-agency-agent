@@ -1,6 +1,6 @@
 node_modules/
 audits/
-bench/
+bench*/
 logs/
 report/
 __pycache__/

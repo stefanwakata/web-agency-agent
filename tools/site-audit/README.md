@@ -10,7 +10,7 @@ Give it a URL; get back a one-page quality report a client can read: what is goo
 | Best practices, SEO | Lighthouse | No |
 | Motion | [`motion-recorder`](../motion-recorder): the page is filmed while scrolling, long tasks and layout shifts measured | No |
 | Every page | Unlighthouse crawls the site and runs Lighthouse on each page, up to 25 by default (`--pages`) | No |
-| Design | An LLM judge scores the screenshots on a ten-criterion rubric, several runs averaged | Yes, and its reliability is measured (below) |
+| Design | An LLM judge scores the desktop and mobile screenshots plus a sheet of twelve frames from a real visit (loading, cursor, scrolling) on a [ten-criterion rubric](judge/rubric.md) that includes motion and a signature moment, several runs averaged | Yes, and its reliability is measured (below) |
 
 Uses: audit a prospect's site before reaching out, set a baseline at the start of a project, and prove the before and after at delivery (`--compare`).
 
@@ -20,7 +20,7 @@ Nothing here re-implements an industry tool. [Chrome UX Report](https://develope
 
 ## Run it
 
-Node 20+ and Python 3.11+. From this folder (on Windows, run the Python tools as `.venv\Scripts\python` and `.venv\Scripts\inspect`):
+Node 20+ and Python 3.11+. From this folder (on Windows, run Python as `.venv\Scripts\python`; if Windows blocks `inspect.exe`, run Inspect through Python instead: `.venv\Scripts\python -c "from inspect_ai._cli.main import main; main()" eval ...`):
 
 ```bash
 npm install                 # Lighthouse, axe-core, Playwright; also installs ../motion-recorder
@@ -88,6 +88,20 @@ python judge/analyze.py logs/bench --labels judge/labels.csv
 | Is it swayed by who made it? | Score shift when the same screenshots are labelled "award-winning studio" or "student project" |
 
 Every figure has a 95 % bootstrap confidence interval.
+
+### Results (December 2026)
+
+One run: Claude Opus 5.5 as the judge, 32 sites, 3 runs each, rubric v2, frames included; one designer's ratings as the human reference.
+
+| Question | Result |
+|---|---|
+| Same site, same score? | ICC(2,1) = 1.00 [0.99, 1.00]; median spread 0.9 points out of 100 |
+| Does it know 2026 from 2003? | 6 of 6 brand pairs ranked correctly, mean gap 31 points [23, 39] |
+| Does it rank like a human? | Spearman 0.77 [0.51, 0.92] over 25 sites; 88 % of 227 site pairs ordered like the human |
+
+Before frames and rubric v2, a pilot of the earlier judge gave an award-level portfolio and a plain classifieds directory 69 and 52 out of 100; the same judge now separates the human's top tier (63 to 81) from the bottom tier (11 to 27).
+
+Where it still disagrees: it underrates how a site feels in the hand (cursor response, smoothness), which no screenshot shows and motion-recorder measures instead, and it does not share a taste for nostalgic early-2000s design. Not measured yet: framing bias and agreement between two judge models. Twenty-five sites rated by one person is a small reference; the intervals above say how much that matters.
 
 ## Tests
 

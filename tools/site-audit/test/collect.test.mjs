@@ -68,6 +68,11 @@ try {
     assert.ok(existsSync(path.join(out, "clean", "desktop.jpg")));
     assert.ok(existsSync(path.join(out, "clean", "mobile.jpg")));
   });
+  check("motion frame sheet written for the design judge", () => {
+    assert.ok(existsSync(path.join(out, "clean", "frames.jpg")));
+    assert.equal(clean.frames.length, 12);
+    assert.equal(clean.frames[0], "load 0.5 s");
+  });
   check("motion: clean page is smooth", () => assert.equal(clean.motion.verdict, "SMOOTH"));
   check("motion: broken page is flagged", () => {
     assert.equal(broken.motion.verdict, "INVESTIGATE");
