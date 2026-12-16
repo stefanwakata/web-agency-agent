@@ -75,10 +75,11 @@ export async function probeTls(host) {
   if (!info.authorized) out.push(f("tls-cert-invalid", "critical", "Certificate not trusted", String(info.err), "Use a valid certificate for this host", "ASVS 5.0 V12.1"));
   const days = Math.floor((new Date(info.validTo) - Date.now()) / 86_400_000);
   if (days < 14) out.push(f("tls-expiring", days < 0 ? "critical" : "high", `Certificate expires in ${days} days`, info.validTo, "Renew, and turn on automatic renewal", "ASVS 5.0 V12.1"));
-  // Old protocols must be refused.
+  // Old protocols must be refused. Certificate checks stay on: an invalid certificate is already
+  // reported above, and switching verification off would make this tool a bad example.
   for (const v of ["TLSv1", "TLSv1.1"]) {
     const accepted = await new Promise((resolve) => {
-      const s = tls.connect({ host, port: 443, servername: host, minVersion: v, maxVersion: v, ciphers: "DEFAULT@SECLEVEL=0", timeout: 8000, rejectUnauthorized: false }, () => { resolve(true); s.end(); });
+      const s = tls.connect({ host, port: 443, servername: host, minVersion: v, maxVersion: v, ciphers: "DEFAULT@SECLEVEL=0", timeout: 8000 }, () => { resolve(true); s.end(); });
       s.on("error", () => resolve(false)); s.on("timeout", () => { s.destroy(); resolve(false); });
     });
     if (accepted) out.push(f(`tls-old-${v}`, "high", `${v} still accepted`, `handshake succeeded with ${v}`, "Disable TLS 1.0 and 1.1; keep 1.2 and 1.3", "ASVS 5.0 V12.1.1, Mozilla Server Side TLS"));
