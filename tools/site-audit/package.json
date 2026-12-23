@@ -11,10 +11,10 @@
     "postinstall": "node scripts/install-motion-recorder.mjs"
   },
   "dependencies": {
-    "@axe-core/playwright": "4.14.0",
-    "@unlighthouse/cli": "0.19.2",
-    "lighthouse": "13.6.0",
-    "playwright": "1.63.0"
+    "@axe-core/playwright": "4.14.1",
+    "@unlighthouse/cli": "0.20.0",
+    "lighthouse": "13.8.0",
+    "playwright": "1.66.0"
   },
   "engines": {
     "node": ">=20.12"
