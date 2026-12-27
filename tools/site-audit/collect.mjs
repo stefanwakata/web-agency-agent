@@ -261,6 +261,19 @@ async function settle(page, url) {
   await waitVisuallyStable(page);
 }
 
+// Images further down often load only when a visitor gets near them. A still taken without scrolling shows
+// their blurred placeholders, which no visitor sees: go down the page once, wait for the images, come back up.
+async function loadLazyImages(page, maxHeight) {
+  await page.evaluate(async (max) => {
+    const end = Math.min(document.documentElement.scrollHeight, max);
+    for (let y = 0; y < end; y += innerHeight / 2) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 200)); }
+    const near = [...document.images].filter((i) => i.getBoundingClientRect().top + scrollY < end);
+    await Promise.race([Promise.all(near.map((i) => i.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 10_000))]);
+    scrollTo(0, 0);
+    await new Promise((r) => setTimeout(r, 500));
+  }, maxHeight).catch(() => {}); // a page that refuses to scroll keeps its first screen
+}
+
 // What a visitor sees in motion, as one image the design judge can read: the loading sequence,
 // the first screen, a cursor pass, then each scroll step caught mid-movement and once settled.
 // Still screenshots alone made animated and 3D sites look empty (one dark hero, nothing else).
@@ -325,6 +338,7 @@ async function runBrowserSteps(url, dir, steps, gpu) {
         const ctx = await browser.newContext({ ...opts, reducedMotion, locale: "en-US" });
         const page = await ctx.newPage();
         await settle(page, url);
+        await loadLazyImages(page, maxHeight);
         const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => opts.viewport.height);
         const jpg = await page.screenshot({ type: "jpeg", quality: 72, fullPage: true,
                                             clip: { x: 0, y: 0, width: opts.viewport.width, height: Math.min(Math.max(h, opts.viewport.height), maxHeight) } });
